@@ -1,0 +1,24 @@
+LibrasNice — integração para SRT e exportação MP4
+
+Player, personagens e animações: VLibras / LAVID-UFPB / Governo Federal.
+Site do projeto: https://www.gov.br/governodigital/pt-br/acessibilidade-e-usuario/vlibras
+Organização de código-fonte: https://github.com/spbgovbr-vlibras
+Bridge de referência: https://github.com/spbgovbr-vlibras/vlibras-player-webjs
+
+Os binários do player em final/ foram preservados a partir dos arquivos
+fornecidos pelo usuário (VLibras 7.0.2). As alterações desta entrega estão
+na interface JavaScript, sincronização, gravação, Functions e documentação;
+o código compilado do avatar não foi modificado. LibrasNice não é um serviço
+oficial do Governo Federal e não reivindica autoria do avatar ou dos sinais.
+
+Serviços públicos consultados pelo site:
+- https://traducao2.vlibras.gov.br/translate
+- https://dicionario2.vlibras.gov.br/2018.3.1/WEBGL/
+
+Listagem de referência dos sinais:
+- https://repositorio.vlibras.gov.br/api/signs
+
+MP4 Muxer 5.1.3 — Vanilagy — licença MIT.
+Origem: https://github.com/Vanilagy/mp4-muxer
+Código de distribuição em vendor/mp4-muxer.mjs.
+Texto integral da licença em vendor/mp4-muxer.LICENSE.

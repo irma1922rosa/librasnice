@@ -1,0 +1,15 @@
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/src/*
+  Cache-Control: no-cache
+/final/Build/*.unityweb
+  Content-Encoding: br
+  Content-Type: application/octet-stream
+/final/Build/*.wasm.code.unityweb
+  Content-Encoding: br
+  Content-Type: application/wasm
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

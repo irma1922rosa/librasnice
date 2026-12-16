@@ -1,0 +1,11 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: #0b0f17; font-family: system-ui, sans-serif; }
+/* Continua renderizável em WebGL, atrás da interface opaca. Não usar display:none. */
+#unity-container { position: fixed; top: 0; left: 0; width: 480px; height: 854px; pointer-events: none; }
+#interface { position: fixed; inset: 0; z-index: 10; background: #0b0f17; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; gap: 20px; }
+button, #btn-download { appearance: none; border: 0; border-radius: 14px; padding: 18px 30px; max-width: 100%; color: white; background: #2563eb; font: 700 18px system-ui, sans-serif; text-decoration: none; text-align: center; cursor: pointer; box-shadow: 0 10px 25px #2563eb38; }
+button:disabled { opacity: .75; cursor: progress; }
+button:focus-visible, a:focus-visible { outline: 3px solid white; outline-offset: 6px; }
+#btn-download { background: #16a34a; box-shadow: 0 10px 25px #16a34a38; }
+#status { max-width: 34em; margin: 0; color: #f1c7ca; text-align: center; font-size: 15px; line-height: 1.5; }
+[hidden] { display: none !important; }

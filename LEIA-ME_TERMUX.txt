@@ -1,0 +1,55 @@
+LIBRASNICE — ATUALIZAR PELO TERMUX
+
+1. Baixe o ZIP corrigido e deixe-o em Downloads com o nome librasnice.zip.
+
+2. No Termux, execute:
+
+termux-setup-storage
+pkg install git gh tar unzip
+unzip -o ~/storage/downloads/librasnice.zip -d ~/librasnice-corrigido
+bash ~/librasnice-corrigido/atualizar-termux.sh
+
+Se ~/librasnice já for seu repositório, o atualizador usa seu login do Git e o
+ramo atual. Se precisar clonar e você estiver conectado ao gh, identifica a
+conta automaticamente. Não exige outro login. Faz commit e envia ao GitHub.
+
+Se o repositório tiver outro dono ou nome, informe o endereço resumido:
+
+bash ~/librasnice-corrigido/atualizar-termux.sh USUARIO/REPOSITORIO
+
+Esse comando também funciona sem login no gh se o Git já estiver autenticado.
+
+Se quiser usar outra pasta de trabalho, informe também o caminho:
+
+bash ~/librasnice-corrigido/atualizar-termux.sh USUARIO/REPOSITORIO ~/librasnice-github
+
+Se a pasta de destino tiver mudanças ainda não salvas, o script para antes de
+copiar. Faça commit dessas mudanças primeiro ou use outra pasta de destino.
+Não extraia o ZIP diretamente sobre uma pasta .git com alterações locais.
+
+CLOUDFLARE PAGES
+
+Mantenha o projeto existente librasnice, conectado ao repositório correto:
+- Framework: None.
+- Comando de build: vazio.
+- Diretório de saída: .
+- Diretório raiz: vazio (raiz do repositório).
+- Inclua a pasta functions: a tradução e o dicionário dependem dela.
+
+Depois do push, aguarde o deploy automático terminar com sucesso. Abra
+https://librasnice.pages.dev/ e recarregue a página para obter a versão nova.
+Não é necessário mudar o nome do projeto nem criar outro domínio.
+
+USO
+
+Abra no Chrome atualizado do celular, toque em Enviar SRT e mantenha essa aba
+aberta e a tela ligada. Ao terminar, aparece Download Video. O arquivo é um
+MP4 real, com legendas e gestos. Não há prévia do vídeo no site.
+
+O avatar e os sinais básicos estão no ZIP. Os sinais completos são consultados
+no catálogo online do VLibras; é preciso internet. O APK original também não
+traz todo esse catálogo dentro dele. Termos sem sinal próprio podem ser
+soletrados pelo VLibras. A tradução é automática e pode conter imprecisões.
+
+Há um SRT de exemplo em exemplos/teste.srt para verificar a atualização.
+O vídeo fica sem áudio porque um SRT só contém texto e tempos.

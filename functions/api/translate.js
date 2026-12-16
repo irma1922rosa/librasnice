@@ -1,40 +1,23 @@
-export async function onRequestPost(context) {
-  try {
-    const body = await context.request.text();
-    const resp = await fetch("https://traducao2.vlibras.gov.br/translatesentiment", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json"
-      },
-      body
-    });
-    const data = await resp.text();
-    return new Response(data, {
-      status: resp.status,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Access-Control-Allow-Origin": "*"
-      }
-    });
-  } catch (err) {
-    return new Response(JSON.stringify({ error: err.message }), {
-      status: 500,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*"
-      }
-    });
-  }
+function json(body, status = 200) {
+  return Response.json(body, {status, headers: {'Cache-Control': 'no-store'}});
 }
 
-export async function onRequestOptions() {
-  return new Response(null, {
-    status: 204,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type"
-    }
-  });
+export async function onRequestPost({request}) {
+  let text;
+  try { ({text} = await request.json()); } catch { return json({error: 'Envie um texto válido.'}, 400); }
+  if (typeof text !== 'string' || !text.trim() || text.length > 5000) return json({error: 'Texto vazio ou muito longo.'}, 400);
+  try {
+    // A tradução simples evita depender da API extra de análise de sentimentos.
+    const response = await fetch('https://traducao2.vlibras.gov.br/translate', {
+      method: 'POST', headers: {'Content-Type': 'application/json', 'Accept': 'application/json, text/plain'},
+      body: JSON.stringify({text: text.trim()}), signal: AbortSignal.timeout(45000)
+    });
+    if (!response.ok) return json({error: `O tradutor do VLibras respondeu HTTP ${response.status}. Tente novamente.`}, response.status === 429 ? 429 : 502);
+    const raw = await response.text();
+    let payload = raw;
+    try { payload = JSON.parse(raw); } catch { /* /translate também retorna texto puro */ }
+    const gloss = typeof payload === 'string' ? payload : payload?.traducao ?? payload?.gloss ?? payload?.translation;
+    if (typeof gloss !== 'string' || !gloss.trim() || /<\/?(?:html|body|!doctype)/i.test(gloss)) return json({error: 'Resposta inválida do tradutor do VLibras.'}, 502);
+    return json({gloss: gloss.normalize('NFC').replace(/\s+/g, ' ').trim()});
+  } catch { return json({error: 'Não foi possível alcançar o tradutor do VLibras. Tente novamente.'}, 502); }
 }
