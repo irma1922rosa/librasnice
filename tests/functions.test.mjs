@@ -8,6 +8,9 @@ test('tradução aceita texto puro retornado pela API e preserva o significado d
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url,'https://traducao2.vlibras.gov.br/translate');
     assert.deepEqual(JSON.parse(options.body),{text:'Eu ajudo você.'});
+    assert.equal(options.headers.Origin,'https://vlibras.gov.br');
+    assert.equal(options.headers.Referer,'https://vlibras.gov.br/');
+    assert.match(options.headers['User-Agent'],/LibrasNice/);
     return new Response('EU 1S_AJUDAR_2S [PONTO]',{headers:{'Content-Type':'text/html'}});
   });
   const response = await onRequestPost({request:request('Eu ajudo você.')});
