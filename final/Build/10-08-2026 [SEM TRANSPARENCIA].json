@@ -1,0 +1,13 @@
+{
+"companyName": "Vlibras",
+"productName": "Vlibras",
+"dataUrl": "10-08-2026 [SEM TRANSPARENCIA].data.unityweb",
+"wasmCodeUrl": "10-08-2026 [SEM TRANSPARENCIA].wasm.code.unityweb",
+"wasmFrameworkUrl": "10-08-2026 [SEM TRANSPARENCIA].wasm.framework.unityweb",
+"TOTAL_MEMORY": 268435456,
+"graphicsAPI": ["WebGL 2.0", "WebGL 1.0"],
+"webglContextAttributes": {"preserveDrawingBuffer": true},
+"splashScreenStyle": "Light",
+"backgroundColor": "#FFFFFF",
+"cacheControl": {"default": "must-revalidate"}
+}
