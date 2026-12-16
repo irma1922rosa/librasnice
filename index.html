@@ -13,7 +13,6 @@
       font-family: system-ui, -apple-system, sans-serif;
       overflow: hidden;
     }
-    /* Player WebGL dentro da viewport para o Chrome renderizar WebGL, atrás do overlay opaco */
     #unity-container {
       position: fixed;
       left: 0;
@@ -70,6 +69,7 @@
     const W = 480;
     const H = 854;
     const FPS = 24;
+    const VLIBRAS_BASE_URL = "https://dicionario2.vlibras.gov.br/2018.3.1/WEBGL/";
 
     const btnUpload = document.getElementById("btn-upload");
     const btnDownload = document.getElementById("btn-download");
@@ -83,15 +83,19 @@
     let isCurrentlyPlaying = false;
     let generatedBlobUrl = null;
 
+    function configurePlayer() {
+      if (!unityInstance) return;
+      try {
+        unityInstance.SendMessage("PlayerManager", "initRandomAnimationsProcess");
+        unityInstance.SendMessage("PlayerManager", "setURL", "");
+        unityInstance.SendMessage("PlayerManager", "setBaseUrl", VLIBRAS_BASE_URL);
+        unityInstance.SendMessage("PlayerManager", "setSubtitlesState", 0);
+      } catch (e) {}
+    }
+
     window.onLoadPlayer = () => {
       unityLoaded = true;
-      if (unityInstance) {
-        try {
-          unityInstance.SendMessage("PlayerManager", "initRandomAnimationsProcess");
-          unityInstance.SendMessage("PlayerManager", "setBaseUrl", `${location.origin}/api/bundles/`);
-          unityInstance.SendMessage("PlayerManager", "setSubtitlesState", 0);
-        } catch (e) {}
-      }
+      configurePlayer();
     };
 
     window.onPlayingStateChange = (isPlayingStr) => {
@@ -103,8 +107,9 @@
           r();
         }
       } else if (isPlayingStr === "False") {
+        const wasPlaying = isCurrentlyPlaying;
         isCurrentlyPlaying = false;
-        if (playingEndResolve) {
+        if (wasPlaying && playingEndResolve) {
           const r = playingEndResolve;
           playingEndResolve = null;
           r();
@@ -112,7 +117,16 @@
       }
     };
 
-    window.CounterGloss = () => {};
+    window.CounterGloss = () => {
+      if (!isCurrentlyPlaying) {
+        isCurrentlyPlaying = true;
+        if (playingStartResolve) {
+          const r = playingStartResolve;
+          playingStartResolve = null;
+          r();
+        }
+      }
+    };
     window.FinishWelcome = () => {};
     window.GetAvatar = () => {};
 
@@ -153,11 +167,13 @@
                   const canvas = container.querySelector("canvas");
                   if (canvas && unityLoaded && canvasHasAvatar(canvas)) {
                     clearInterval(check);
-                    setTimeout(() => resolve(unityInstance), 400);
+                    configurePlayer();
+                    setTimeout(() => resolve(unityInstance), 500);
                   } else if (Date.now() - startWait > 45000) {
                     clearInterval(check);
                     if (canvas) {
                       unityLoaded = true;
+                      configurePlayer();
                       resolve(unityInstance);
                     } else {
                       reject(new Error("Timeout ao iniciar Unity"));
@@ -200,7 +216,7 @@
     async function translateToGloss(text) {
       try {
         const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), 5000);
+        const tid = setTimeout(() => controller.abort(), 7000);
         const resp = await fetch("/api/translate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -210,9 +226,10 @@
         clearTimeout(tid);
         if (resp.ok) {
           const data = await resp.json();
-          if (typeof data === "string" && data.trim()) return data.trim();
-          if (data && data.gloss) return String(data.gloss).trim();
-          if (data && data.text) return String(data.text).trim();
+          const raw = data?.traducao || data?.gloss || data?.text || (typeof data === "string" ? data : "");
+          if (raw && raw.trim()) {
+            return raw.replace(/\[PONTO\]/g, "").replace(/\s+/g, " ").trim();
+          }
         }
       } catch (e) {}
       return text.toUpperCase();
@@ -223,15 +240,22 @@
         const captured = [];
         let done = false;
         const wordCount = Math.max(1, gloss.split(/\s+/).length);
-        const maxWaitMs = Math.min(10000, Math.max(2500, wordCount * 1100));
+        const maxWaitMs = Math.min(18000, Math.max(5000, wordCount * 1800));
 
         const interval = setInterval(() => {
           if (done) return;
-          const bmp = document.createElement("canvas");
-          bmp.width = W;
-          bmp.height = H;
-          bmp.getContext("2d").drawImage(glCanvas, 0, 0, W, H);
-          captured.push(bmp);
+          // Captura apenas enquanto estiver sinalizando (ou se ainda não começou, guarda até começar)
+          if (isCurrentlyPlaying || captured.length === 0) {
+            const bmp = document.createElement("canvas");
+            bmp.width = W;
+            bmp.height = H;
+            bmp.getContext("2d").drawImage(glCanvas, 0, 0, W, H);
+            if (!isCurrentlyPlaying && captured.length > 0) {
+              captured[0] = bmp;
+            } else {
+              captured.push(bmp);
+            }
+          }
         }, Math.round(1000 / FPS));
 
         const finish = () => {
@@ -246,9 +270,10 @@
         isCurrentlyPlaying = false;
         playingEndResolve = finish;
 
+        // Aguarda até 6s pelo download dos sinais da nuvem do VLibras
         const startGuard = setTimeout(() => {
           if (!isCurrentlyPlaying && !done) finish();
-        }, 2500);
+        }, 6000);
 
         playingStartResolve = () => clearTimeout(startGuard);
 
@@ -347,7 +372,7 @@
         return {
           async pushFrame(imgCanvas, subText) {
             if (encErr) throw encErr;
-            ctx.fillStyle = "#eeeeee";
+            ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, W, H);
             if (imgCanvas) ctx.drawImage(imgCanvas, 0, 0, W, H);
             drawSubtitle(ctx, subText);
@@ -384,7 +409,7 @@
 
       return {
         async pushFrame(imgCanvas, subText) {
-          ctx.fillStyle = "#eeeeee";
+          ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, W, H);
           if (imgCanvas) ctx.drawImage(imgCanvas, 0, 0, W, H);
           drawSubtitle(ctx, subText);
@@ -419,11 +444,7 @@
         const glCanvas = document.querySelector("#unity-container canvas");
         if (!glCanvas) throw new Error("Canvas WebGL indisponível");
 
-        // Garante setBaseUrl mesmo se onLoadPlayer tiver disparado antes
-        try {
-          unityInstance.SendMessage("PlayerManager", "setBaseUrl", `${location.origin}/api/bundles/`);
-          unityInstance.SendMessage("PlayerManager", "setSubtitlesState", 0);
-        } catch (err) {}
+        configurePlayer();
 
         const idleFrame = document.createElement("canvas");
         idleFrame.width = W;
