@@ -30,20 +30,19 @@
       transition: transform 0.12s ease, opacity 0.15s ease;
     }
     .btn:active { transform: scale(0.97); }
-    .btn:disabled { opacity: 0.65; cursor: wait; }
+    .btn:disabled { opacity: 0.7; cursor: wait; }
     #btn-download {
       display: none;
       background: #16a34a;
       box-shadow: 0 10px 25px rgba(22, 163, 74, 0.35);
     }
     #srt-input { display: none; }
-    /* Player WebGL fora da tela para gerar o vídeo sem exibir na página */
     #unity-container {
       position: fixed;
       left: -9999px;
       top: 0;
-      width: 720px;
-      height: 1280px;
+      width: 480px;
+      height: 854px;
       opacity: 0.001;
       pointer-events: none;
     }
@@ -59,6 +58,10 @@
   <script type="module">
     import { Muxer, ArrayBufferTarget } from "https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs";
 
+    const W = 480;
+    const H = 854;
+    const FPS = 24;
+
     const btnUpload = document.getElementById("btn-upload");
     const btnDownload = document.getElementById("btn-download");
     const srtInput = document.getElementById("srt-input");
@@ -66,7 +69,9 @@
     let unityInstance = null;
     let unityLoaded = false;
     let unityLoadPromise = null;
-    let playingResolve = null;
+    let playingStartResolve = null;
+    let playingEndResolve = null;
+    let isCurrentlyPlaying = false;
     let generatedBlobUrl = null;
 
     window.onLoadPlayer = () => {
@@ -81,10 +86,20 @@
     };
 
     window.onPlayingStateChange = (isPlayingStr) => {
-      if (isPlayingStr === "False" && playingResolve) {
-        const res = playingResolve;
-        playingResolve = null;
-        res();
+      if (isPlayingStr === "True") {
+        isCurrentlyPlaying = true;
+        if (playingStartResolve) {
+          const r = playingStartResolve;
+          playingStartResolve = null;
+          r();
+        }
+      } else if (isPlayingStr === "False") {
+        isCurrentlyPlaying = false;
+        if (playingEndResolve) {
+          const r = playingEndResolve;
+          playingEndResolve = null;
+          r();
+        }
       }
     };
 
@@ -155,11 +170,15 @@
 
     async function translateToGloss(text) {
       try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 5000);
         const resp = await fetch("/api/translate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text })
+          body: JSON.stringify({ text }),
+          signal: controller.signal
         });
+        clearTimeout(tid);
         if (resp.ok) {
           const data = await resp.json();
           if (typeof data === "string" && data.trim()) return data.trim();
@@ -170,28 +189,41 @@
       return text.toUpperCase();
     }
 
-    function playGlossAndCapture(glCanvas, gloss, maxWaitMs = 20000) {
+    function playGlossAndCapture(glCanvas, gloss) {
       return new Promise((resolve) => {
         const captured = [];
         let done = false;
+        const wordCount = Math.max(1, gloss.split(/\s+/).length);
+        const maxWaitMs = Math.min(10000, Math.max(2500, wordCount * 1100));
+
         const interval = setInterval(() => {
           if (done) return;
           const bmp = document.createElement("canvas");
-          bmp.width = 720;
-          bmp.height = 1280;
-          const ctx = bmp.getContext("2d");
-          ctx.drawImage(glCanvas, 0, 0, 720, 1280);
+          bmp.width = W;
+          bmp.height = H;
+          bmp.getContext("2d").drawImage(glCanvas, 0, 0, W, H);
           captured.push(bmp);
-        }, 33);
+        }, Math.round(1000 / FPS));
 
         const finish = () => {
           if (done) return;
           done = true;
           clearInterval(interval);
+          playingStartResolve = null;
+          playingEndResolve = null;
           resolve(captured);
         };
 
-        playingResolve = finish;
+        isCurrentlyPlaying = false;
+        playingEndResolve = finish;
+
+        // Se o player não iniciar em 2s (sinal inexistente/erro), não trava
+        const startGuard = setTimeout(() => {
+          if (!isCurrentlyPlaying && !done) finish();
+        }, 2000);
+
+        playingStartResolve = () => clearTimeout(startGuard);
+
         setTimeout(() => {
           if (!done) {
             try { unityInstance.SendMessage("PlayerManager", "stopAll"); } catch (e) {}
@@ -203,14 +235,14 @@
       });
     }
 
-    function drawSubtitle(ctx, text, W, H) {
+    function drawSubtitle(ctx, text) {
       if (!text) return;
       ctx.save();
-      ctx.font = "bold 28px system-ui, -apple-system, sans-serif";
+      ctx.font = "bold 20px system-ui, -apple-system, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
-      const maxWidth = W - 80;
+      const maxWidth = W - 56;
       const words = text.split(" ");
       const lines = [];
       let line = "";
@@ -225,87 +257,119 @@
       }
       if (line) lines.push(line);
 
-      const lineH = 38;
-      const boxH = lines.length * lineH + 24;
-      const boxY = H - boxH - 48;
+      const lineH = 26;
+      const boxH = lines.length * lineH + 16;
+      const boxY = H - boxH - 32;
       ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
-      ctx.fillRect(30, boxY, W - 60, boxH);
+      ctx.fillRect(20, boxY, W - 40, boxH);
 
       ctx.fillStyle = "#ffffff";
       lines.forEach((l, i) => {
-        ctx.fillText(l, W / 2, boxY + 12 + lineH / 2 + i * lineH);
+        ctx.fillText(l, W / 2, boxY + 8 + lineH / 2 + i * lineH);
       });
       ctx.restore();
     }
 
-    async function encodeFramesToMp4(timelineFrames, fps = 30) {
-      const W = 720, H = 1280;
+    async function createMp4Streamer() {
       const comp = document.createElement("canvas");
       comp.width = W;
       comp.height = H;
-      const ctx = comp.getContext("2d");
+      const ctx = comp.getContext("2d", { willReadFrequently: true });
 
-      if (typeof VideoEncoder !== "undefined") {
+      let useWebCodecs = typeof VideoEncoder !== "undefined";
+      if (useWebCodecs) {
+        try {
+          const sup = await VideoEncoder.isConfigSupported({
+            codec: "avc1.42001f",
+            width: W,
+            height: H,
+            bitrate: 1_500_000,
+            framerate: FPS
+          });
+          useWebCodecs = !!sup.supported;
+        } catch (e) {
+          useWebCodecs = false;
+        }
+      }
+
+      if (useWebCodecs) {
         const muxer = new Muxer({
           target: new ArrayBufferTarget(),
           video: { codec: "avc", width: W, height: H },
           fastStart: "in-memory"
         });
 
+        let encErr = null;
         const encoder = new VideoEncoder({
           output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-          error: (e) => console.error(e)
+          error: (e) => { encErr = e; }
         });
 
         encoder.configure({
           codec: "avc1.42001f",
           width: W,
           height: H,
-          bitrate: 2_500_000,
-          framerate: fps
+          bitrate: 1_500_000,
+          framerate: FPS
         });
 
-        const frameDurationUs = Math.round(1_000_000 / fps);
-        for (let i = 0; i < timelineFrames.length; i++) {
-          const item = timelineFrames[i];
-          ctx.fillStyle = "#eeeeee";
-          ctx.fillRect(0, 0, W, H);
-          if (item.img) ctx.drawImage(item.img, 0, 0, W, H);
-          drawSubtitle(ctx, item.sub, W, H);
+        let frameIdx = 0;
+        const frameDurationUs = Math.round(1_000_000 / FPS);
 
-          const vf = new VideoFrame(comp, {
-            timestamp: i * frameDurationUs,
-            duration: frameDurationUs
-          });
-          encoder.encode(vf, { keyFrame: i % 30 === 0 });
-          vf.close();
-          if (i % 15 === 0) await new Promise(r => setTimeout(r, 0));
-        }
+        return {
+          async pushFrame(imgCanvas, subText) {
+            if (encErr) throw encErr;
+            ctx.fillStyle = "#eeeeee";
+            ctx.fillRect(0, 0, W, H);
+            if (imgCanvas) ctx.drawImage(imgCanvas, 0, 0, W, H);
+            drawSubtitle(ctx, subText);
 
-        await encoder.flush();
-        muxer.finalize();
-        return new Blob([muxer.target.buffer], { type: "video/mp4" });
+            // Lê pixels na CPU (RGBA) para evitar "Can't readback frame textures" no Android
+            const rgba = ctx.getImageData(0, 0, W, H).data;
+            const vf = new VideoFrame(rgba, {
+              format: "RGBA",
+              codedWidth: W,
+              codedHeight: H,
+              timestamp: frameIdx * frameDurationUs,
+              duration: frameDurationUs
+            });
+            encoder.encode(vf, { keyFrame: frameIdx % FPS === 0 });
+            vf.close();
+            frameIdx++;
+            if (frameIdx % 12 === 0) await new Promise(r => setTimeout(r, 0));
+          },
+          async finish() {
+            await encoder.flush();
+            if (encErr) throw encErr;
+            muxer.finalize();
+            return new Blob([muxer.target.buffer], { type: "video/mp4" });
+          }
+        };
       }
 
-      // Fallback MediaRecorder caso WebCodecs não esteja disponível
-      const stream = comp.captureStream(fps);
+      // Fallback MediaRecorder
+      const stream = comp.captureStream(FPS);
       const mime = MediaRecorder.isTypeSupported("video/mp4") ? "video/mp4" : "video/webm";
-      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000 });
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 1500000 });
       const chunks = [];
       rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
       const stopped = new Promise(r => { rec.onstop = r; });
       rec.start();
 
-      for (const item of timelineFrames) {
-        ctx.fillStyle = "#eeeeee";
-        ctx.fillRect(0, 0, W, H);
-        if (item.img) ctx.drawImage(item.img, 0, 0, W, H);
-        drawSubtitle(ctx, item.sub, W, H);
-        await new Promise(r => setTimeout(r, 1000 / fps));
-      }
-      rec.stop();
-      await stopped;
-      return new Blob(chunks, { type: "video/mp4" });
+      return {
+        async pushFrame(imgCanvas, subText) {
+          ctx.fillStyle = "#eeeeee";
+          ctx.fillRect(0, 0, W, H);
+          if (imgCanvas) ctx.drawImage(imgCanvas, 0, 0, W, H);
+          drawSubtitle(ctx, subText);
+          await new Promise(r => setTimeout(r, Math.round(1000 / FPS)));
+        },
+        async finish() {
+          rec.stop();
+          await stopped;
+          return new Blob(chunks, { type: "video/mp4" });
+        }
+      };
     }
 
     btnUpload.addEventListener("click", () => {
@@ -318,7 +382,7 @@
       if (!file) return;
 
       btnUpload.disabled = true;
-      btnUpload.textContent = "Gerando...";
+      btnUpload.textContent = "Gerando... 0%";
 
       try {
         const srtText = await file.text();
@@ -329,42 +393,43 @@
         const glCanvas = document.querySelector("#unity-container canvas");
         if (!glCanvas) throw new Error("Canvas WebGL indisponível");
 
-        // Captura frame de repouso inicial
         const idleFrame = document.createElement("canvas");
-        idleFrame.width = 720;
-        idleFrame.height = 1280;
-        idleFrame.getContext("2d").drawImage(glCanvas, 0, 0, 720, 1280);
+        idleFrame.width = W;
+        idleFrame.height = H;
+        idleFrame.getContext("2d").drawImage(glCanvas, 0, 0, W, H);
 
-        const fps = 30;
-        const timelineFrames = [];
+        const streamer = await createMp4Streamer();
         let cursorMs = 0;
 
-        for (const cue of cues) {
-          // Preenche intervalo de silêncio antes da legenda
+        for (let i = 0; i < cues.length; i++) {
+          const cue = cues[i];
+          const pct = Math.round(((i + 1) / cues.length) * 100);
+          btnUpload.textContent = `Gerando... ${pct}%`;
+
           if (cue.startMs > cursorMs) {
-            const gapFrames = Math.round(((cue.startMs - cursorMs) / 1000) * fps);
+            const gapFrames = Math.round(((cue.startMs - cursorMs) / 1000) * FPS);
             for (let f = 0; f < gapFrames; f++) {
-              timelineFrames.push({ img: idleFrame, sub: "" });
+              await streamer.pushFrame(idleFrame, "");
             }
           }
 
           const gloss = await translateToGloss(cue.text);
           const rawFrames = await playGlossAndCapture(glCanvas, gloss);
-          const targetCount = Math.max(1, Math.round(((cue.endMs - cue.startMs) / 1000) * fps));
+          const targetCount = Math.max(1, Math.round(((cue.endMs - cue.startMs) / 1000) * FPS));
 
           for (let f = 0; f < targetCount; f++) {
             const srcIdx = rawFrames.length
               ? Math.min(rawFrames.length - 1, Math.floor((f / targetCount) * rawFrames.length))
               : 0;
-            timelineFrames.push({
-              img: rawFrames.length ? rawFrames[srcIdx] : idleFrame,
-              sub: cue.text
-            });
+            await streamer.pushFrame(rawFrames.length ? rawFrames[srcIdx] : idleFrame, cue.text);
           }
+
+          // Libera memória das texturas desse trecho imediatamente
+          rawFrames.length = 0;
           cursorMs = cue.endMs;
         }
 
-        const mp4Blob = await encodeFramesToMp4(timelineFrames, fps);
+        const mp4Blob = await streamer.finish();
         if (generatedBlobUrl) URL.revokeObjectURL(generatedBlobUrl);
         generatedBlobUrl = URL.createObjectURL(mp4Blob);
 
