@@ -43,7 +43,12 @@ test('proxy codifica acentos e &, preserva os bytes e limpa cabeçalhos de compr
 });
 
 test('um sinal ausente continua sendo 404 e um caminho externo é recusado', async t => {
-  t.mock.method(globalThis,'fetch',async()=>new Response('não existe',{status:404}));
+  t.mock.method(globalThis,'fetch',async(_url,options)=>{
+    assert.equal(options.headers.Origin,'https://vlibras.gov.br');
+    assert.equal(options.headers.Referer,'https://vlibras.gov.br/');
+    assert.match(options.headers['User-Agent'],/LibrasNice/);
+    return new Response('não existe',{status:404});
+  });
   assert.equal((await onRequestGet({params:{path:['NOME_DESCONHECIDO']}})).status,404);
   assert.equal((await onRequestGet({params:{path:['..','fora']}})).status,400);
 });
